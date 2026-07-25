@@ -137,20 +137,28 @@ export async function buildTemplateFromImage(
     const { family, weight } = guessFont(hpx);
     const fontSize = Math.max(10, Math.round(hpx * 0.78));
 
+    // Overlay mode: the uploaded image is the accurate backdrop. When OCR
+    // recognized this field's text, give the field an opaque "paper" fill so
+    // typing cleanly replaces the original underneath. When OCR is
+    // unavailable, keep the field transparent so the original stays visible
+    // until the user edits it.
+    const masked = ocrText.length > 0;
+    const pad = masked ? 3 : 0;
+
     const text: TextElement = {
       id: newId(),
       type: "text",
       name: ocrText ? ocrText.slice(0, 22) : `Field ${idx + 1}`,
-      x: box.x * width,
-      y: box.y * height,
-      w: Math.max(40, wpx),
-      h: Math.max(fontSize * 1.3, hpx),
+      x: box.x * width - pad,
+      y: box.y * height - pad,
+      w: Math.max(40, wpx) + pad * 2,
+      h: Math.max(fontSize * 1.3, hpx) + pad * 2,
       rotation: 0,
       opacity: 1,
       locked: false,
       visible: true,
       zIndex: z++,
-      content: ocrText || "Editable text",
+      content: ocrText,
       fontFamily: family,
       fontSize,
       fontWeight: weight,
@@ -159,8 +167,8 @@ export async function buildTemplateFromImage(
       align: guessAlign(box),
       lineHeight: 1.2,
       letterSpacing: 0,
-      backgroundColor: null,
-      padding: 0,
+      backgroundColor: masked ? box.paperColor : null,
+      padding: pad,
       borderRadius: 0,
       isField: true,
       fieldLabel: `Field ${idx + 1}`,
@@ -197,12 +205,15 @@ export async function buildTemplateFromImage(
     elements.push(logo);
   });
 
-  // QR placeholders.
+  // QR / barcode placeholders. In overlay mode the original QR is already
+  // visible in the backdrop, so we add a replaceable QR element only when it
+  // is detected — positioned exactly over the original and hidden by default
+  // so the accurate look is preserved until the user opts to replace it.
   vision.qrBoxes.forEach((box, idx) => {
     const qr: QrElement = {
       id: newId(),
       type: "qr",
-      name: `QR ${idx + 1}`,
+      name: `QR ${idx + 1} (replace)`,
       x: box.x * width,
       y: box.y * height,
       w: box.w * width,
@@ -210,7 +221,7 @@ export async function buildTemplateFromImage(
       rotation: 0,
       opacity: 1,
       locked: false,
-      visible: true,
+      visible: false,
       zIndex: z++,
       value: "https://finflow.studio/verify",
       fg: "#0f172a",
@@ -226,8 +237,9 @@ export async function buildTemplateFromImage(
     background: {
       color: vision.background,
       gradient: vision.gradient,
+      // Overlay mode: keep the uploaded image as the accurate base layer.
       referenceImage: src,
-      referenceOpacity: 0,
+      referenceOpacity: 1,
     },
     elements,
   };

@@ -693,8 +693,9 @@ function DocumentProps() {
             />
           </Field>
           <p className="text-[11px] text-muted-foreground">
-            Show the uploaded image faintly behind your template to trace the
-            original layout.
+            Your uploaded image is kept as the base layer for an accurate look.
+            Lower this to fade it out, or set it to 0% to keep only your
+            editable elements.
           </p>
         </Group>
       )}

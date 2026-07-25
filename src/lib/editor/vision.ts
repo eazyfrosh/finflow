@@ -11,7 +11,10 @@ export interface AnalysisBox {
   y: number;
   w: number;
   h: number;
+  /** Estimated text/ink color of the region. */
   color: string;
+  /** Estimated local background ("paper") color behind the text. */
+  paperColor: string;
   density: number;
 }
 
@@ -234,23 +237,43 @@ function detectTextBoxes(stats: ImageStats, bgHex: string): AnalysisBox[] {
     let lastActive = -1;
     const flush = (x0: number, x1: number) => {
       if (x1 - x0 < 6) return;
-      // Average ink color for text color estimation.
+      // Average ink color for text color; majority non-ink color for paper.
       let r = 0,
         g = 0,
         b = 0,
         n = 0;
-      for (let y = y0; y < y1; y++) {
-        for (let x = x0; x < x1; x++) {
-          if (ink[y * width + x]) {
-            const i = (y * width + x) * 4;
+      const paperCounts = new Map<string, number>();
+      // Sample paper a little beyond the glyph box so we catch the margin.
+      const py0 = Math.max(0, y0 - 2);
+      const py1 = Math.min(height, y1 + 2);
+      const px0 = Math.max(0, x0 - 2);
+      const px1 = Math.min(width, x1 + 2);
+      for (let y = py0; y < py1; y++) {
+        for (let x = px0; x < px1; x++) {
+          const i = (y * width + x) * 4;
+          if (ink[y * width + x] && y >= y0 && y < y1 && x >= x0 && x < x1) {
             r += data[i];
             g += data[i + 1];
             b += data[i + 2];
             n++;
+          } else if (!ink[y * width + x]) {
+            const key = `${Math.round(data[i] / 12)},${Math.round(data[i + 1] / 12)},${Math.round(data[i + 2] / 12)}`;
+            paperCounts.set(key, (paperCounts.get(key) ?? 0) + 1);
           }
         }
       }
       const color = n > 0 ? rgbToHex(Math.round(r / n), Math.round(g / n), Math.round(b / n)) : "#111111";
+      let paperKey = "";
+      let paperBest = 0;
+      for (const [k, v] of paperCounts) {
+        if (v > paperBest) {
+          paperBest = v;
+          paperKey = k;
+        }
+      }
+      const paperColor = paperKey
+        ? rgbToHex(...(paperKey.split(",").map((q) => parseInt(q, 10) * 12) as [number, number, number]))
+        : "#ffffff";
       const area = (x1 - x0) * (y1 - y0);
       boxes.push({
         x: x0 / width,
@@ -258,6 +281,7 @@ function detectTextBoxes(stats: ImageStats, bgHex: string): AnalysisBox[] {
         w: (x1 - x0) / width,
         h: (y1 - y0) / height,
         color,
+        paperColor,
         density: n / area,
       });
     };
