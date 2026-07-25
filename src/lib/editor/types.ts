@@ -41,6 +41,10 @@ export interface TextElement extends BaseElement {
   /** Marks fields the import pipeline identified as editable inputs. */
   isField?: boolean;
   fieldLabel?: string;
+  /** Recognized text from OCR, offered when the user edits the field. */
+  recognizedText?: string;
+  /** Local paper color used to mask the original text when editing. */
+  maskColor?: string;
 }
 
 export interface ImageElement extends BaseElement {

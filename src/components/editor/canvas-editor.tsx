@@ -4,7 +4,7 @@ import * as React from "react";
 import { useEditor } from "./editor-store";
 import { useEditorView } from "./editor-view";
 import { ElementView } from "./element-view";
-import type { EditorElement } from "@/lib/editor/types";
+import type { EditorElement, TextElement } from "@/lib/editor/types";
 import { cn } from "@/lib/utils";
 
 type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
@@ -56,6 +56,19 @@ export function CanvasEditor({
     h: [],
   });
   const editRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Focus the inline editor and place the caret at the end when editing starts.
+  React.useEffect(() => {
+    if (!editingId || !editRef.current) return;
+    const node = editRef.current;
+    node.focus();
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  }, [editingId]);
 
   const toSurface = (clientX: number, clientY: number) => {
     const rect = rectRef.current!;
@@ -286,13 +299,58 @@ export function CanvasEditor({
     }
   }
 
+  function beginEdit(el: EditorElement) {
+    if (el.type !== "text") return;
+    select(el.id);
+    const t = el as TextElement;
+    // For an imported field, prefill the recognized value and mask the
+    // original so the user edits on a clean surface. Done transiently so a
+    // cancelled edit leaves no trace.
+    if (t.isField && t.content === "") {
+      updateElements(
+        [el.id],
+        {
+          content: t.recognizedText ?? "",
+          backgroundColor: t.backgroundColor ?? t.maskColor ?? null,
+        } as Partial<EditorElement>,
+        false,
+      );
+    }
+    setEditingId(el.id);
+  }
+
   function commitText() {
     if (editingId && editRef.current) {
-      updateElements(
-        [editingId],
-        { content: editRef.current.innerText } as Partial<EditorElement>,
-        true,
-      );
+      const el = doc.elements.find((e) => e.id === editingId);
+      const value = editRef.current.innerText;
+      if (el && el.type === "text" && (el as TextElement).isField) {
+        const t = el as TextElement;
+        const original = (t.recognizedText ?? "").trim();
+        if (!value.trim() || value.trim() === original) {
+          // Unchanged (or emptied): restore the exact original pixels.
+          updateElements(
+            [editingId],
+            { content: "", backgroundColor: null } as Partial<EditorElement>,
+            false,
+          );
+        } else {
+          // Replaced: keep the new text on a matching paper-colored mask.
+          updateElements(
+            [editingId],
+            {
+              content: value,
+              backgroundColor: t.maskColor ?? t.backgroundColor ?? null,
+            } as Partial<EditorElement>,
+            true,
+          );
+        }
+      } else {
+        updateElements(
+          [editingId],
+          { content: value } as Partial<EditorElement>,
+          true,
+        );
+      }
     }
     setEditingId(null);
   }
@@ -362,13 +420,19 @@ export function CanvasEditor({
                 onDoubleClick={(e) => {
                   if (editable) {
                     e.stopPropagation();
-                    select(el.id);
-                    setEditingId(el.id);
+                    beginEdit(el);
                   }
                 }}
                 className={cn(
                   "absolute",
                   el.locked ? "cursor-not-allowed" : "cursor-move",
+                  // Subtle hover hint so empty imported fields are discoverable
+                  // without altering the accurate default look.
+                  el.type === "text" &&
+                    el.content === "" &&
+                    (el as TextElement).isField &&
+                    !isEditing &&
+                    "hover:ring-1 hover:ring-primary/50",
                 )}
                 style={{
                   left: el.x,

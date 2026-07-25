@@ -299,13 +299,43 @@ function TransformControls({
 function TextProps({ el }: { el: TextElement }) {
   const { updateElements } = useEditor();
   const set = (patch: Partial<TextElement>) => updateElements([el.id], patch);
+
+  // For an imported field, editing content should mask the original beneath it
+  // (paper fill) when there's text, and reveal the original when emptied.
+  const setContent = (value: string) => {
+    if (el.isField && el.maskColor) {
+      set({ content: value, backgroundColor: value.trim() ? el.maskColor : null });
+    } else {
+      set({ content: value });
+    }
+  };
+
   return (
     <Group title="Text">
+      {el.isField && el.recognizedText && el.content === "" && (
+        <div className="rounded-lg border border-dashed border-border bg-muted/40 p-2.5 text-xs">
+          <p className="mb-1 text-muted-foreground">
+            Original text kept from your image:
+          </p>
+          <p className="mb-2 font-medium">&ldquo;{el.recognizedText}&rdquo;</p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 w-full text-xs"
+            onClick={() => setContent(el.recognizedText ?? "")}
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Edit this value
+          </Button>
+        </div>
+      )}
       <Field label="Content">
         <Textarea
           value={el.content}
-          onChange={(e) => set({ content: e.target.value })}
+          onChange={(e) => setContent(e.target.value)}
           rows={2}
+          placeholder={
+            el.isField ? el.recognizedText || "Type to replace…" : undefined
+          }
           className="text-xs"
         />
       </Field>

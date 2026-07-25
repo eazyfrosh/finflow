@@ -124,7 +124,9 @@ export async function buildTemplateFromImage(
         rotation: 0,
         opacity: 1,
         locked: false,
-        visible: true,
+        // The original divider is already visible in the backdrop; keep this
+        // replaceable element hidden so the imported look stays exact.
+        visible: false,
         zIndex: z++,
         color: box.color,
         thickness: Math.max(1, Math.round(hpx)),
@@ -137,28 +139,27 @@ export async function buildTemplateFromImage(
     const { family, weight } = guessFont(hpx);
     const fontSize = Math.max(10, Math.round(hpx * 0.78));
 
-    // Overlay mode: the uploaded image is the accurate backdrop. When OCR
-    // recognized this field's text, give the field an opaque "paper" fill so
-    // typing cleanly replaces the original underneath. When OCR is
-    // unavailable, keep the field transparent so the original stays visible
-    // until the user edits it.
-    const masked = ocrText.length > 0;
-    const pad = masked ? 3 : 0;
-
+    // Accuracy-first overlay: the uploaded image is the base layer, so the
+    // original text — with its exact font, size and position — stays visible.
+    // Each field is a TRANSPARENT, EMPTY editable region on top. Nothing is
+    // re-rendered until the user actually edits it, at which point the field
+    // masks the original (with the sampled paper color) and shows the text in
+    // the closest matching font. This is what prevents the imported view from
+    // changing fonts or shifting the layout.
     const text: TextElement = {
       id: newId(),
       type: "text",
       name: ocrText ? ocrText.slice(0, 22) : `Field ${idx + 1}`,
-      x: box.x * width - pad,
-      y: box.y * height - pad,
-      w: Math.max(40, wpx) + pad * 2,
-      h: Math.max(fontSize * 1.3, hpx) + pad * 2,
+      x: box.x * width,
+      y: box.y * height,
+      w: Math.max(40, wpx),
+      h: Math.max(fontSize * 1.3, hpx),
       rotation: 0,
       opacity: 1,
       locked: false,
       visible: true,
       zIndex: z++,
-      content: ocrText,
+      content: "",
       fontFamily: family,
       fontSize,
       fontWeight: weight,
@@ -167,11 +168,13 @@ export async function buildTemplateFromImage(
       align: guessAlign(box),
       lineHeight: 1.2,
       letterSpacing: 0,
-      backgroundColor: masked ? box.paperColor : null,
-      padding: pad,
+      backgroundColor: null,
+      padding: 2,
       borderRadius: 0,
       isField: true,
-      fieldLabel: `Field ${idx + 1}`,
+      fieldLabel: ocrText || `Field ${idx + 1}`,
+      recognizedText: ocrText,
+      maskColor: box.paperColor,
     };
     elements.push(text);
   });
@@ -187,7 +190,7 @@ export async function buildTemplateFromImage(
     const logo: ImageElement = {
       id: newId(),
       type: "image",
-      name: `Logo ${idx + 1}`,
+      name: `Logo ${idx + 1} (replace)`,
       x: box.x * width,
       y: box.y * height,
       w: box.w * width,
@@ -195,7 +198,9 @@ export async function buildTemplateFromImage(
       rotation: 0,
       opacity: 1,
       locked: false,
-      visible: true,
+      // The original logo is already visible in the backdrop; keep this
+      // replaceable crop hidden so the imported look stays pixel-exact.
+      visible: false,
       zIndex: z++,
       src: croppedSrc,
       objectFit: "contain",
