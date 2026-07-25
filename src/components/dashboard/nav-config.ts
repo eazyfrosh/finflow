@@ -8,6 +8,7 @@ import {
   Settings,
   Bell,
   Shield,
+  Wand2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -22,6 +23,7 @@ export const MAIN_NAV: NavItem[] = [
   { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
   { label: "My Projects", href: "/dashboard/projects", icon: FolderKanban },
   { label: "Templates", href: "/dashboard/templates", icon: LayoutTemplate },
+  { label: "AI Import", href: "/editor?import=1", icon: Wand2, badge: "New" },
   { label: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
   { label: "Storage", href: "/dashboard/storage", icon: HardDrive },
 ];

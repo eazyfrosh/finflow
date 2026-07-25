@@ -17,6 +17,7 @@ import {
   LayoutGrid,
   List,
   FileText,
+  Wand2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -119,6 +120,11 @@ export default function ProjectsPage() {
       >
         <Button variant="outline" onClick={() => setFolderOpen(true)}>
           <FolderPlus className="h-4 w-4" /> New Folder
+        </Button>
+        <Button variant="outline" asChild>
+          <Link href="/editor?import=1">
+            <Wand2 className="h-4 w-4" /> AI Import
+          </Link>
         </Button>
         <Button variant="gradient" asChild>
           <Link href="/dashboard/generator">

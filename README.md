@@ -30,6 +30,15 @@ A premium, production-quality **fintech document generator** built purely for
   browser).
 - **Project management** — save, duplicate, rename, delete, favorite, search,
   and organize into color-coded folders.
+- **AI Template Import** — upload a PNG/JPG/JPEG/PDF of a fictional document and
+  reconstruct it into a fully editable template using in-browser OCR
+  (tesseract.js) and computer vision: detects layout, text fields, logos,
+  colors, background gradients, dividers and QR placeholders, and preserves
+  their positions. Gracefully falls back to editable placeholder fields when
+  the OCR engine can't load.
+- **Visual editor** — a Canva/Figma-style canvas with drag-and-drop, resize
+  handles, a layers panel, alignment guides, snap-to-grid, zoom controls,
+  undo/redo, keyboard shortcuts, auto-save, and mobile + desktop support.
 - **Admin panel** — user management, platform analytics, storage monitoring,
   and template management (gated to admin emails).
 - **Design** — glassmorphism, smooth Framer Motion animations, fully
@@ -44,6 +53,7 @@ A premium, production-quality **fintech document generator** built purely for
 - [Framer Motion](https://www.framer.com/motion/) for animations
 - [Lucide](https://lucide.dev) icons
 - `html-to-image` + `jsPDF` for exports, `qrcode.react` for QR codes
+- `tesseract.js` (OCR) + `pdfjs-dist` (PDF rendering) for AI Template Import
 
 ## 🚀 Getting Started
 

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { Plus, Sparkles } from "lucide-react";
 import { PageHeader } from "@/components/dashboard/page-header";
+import { MyTemplates } from "@/components/editor/my-templates";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DocumentPreview } from "@/components/document/document-preview";
@@ -54,6 +55,15 @@ export default function TemplatesPage() {
         title="Templates"
         description="Start from a professionally designed, fully-fictional template."
       />
+
+      <MyTemplates />
+
+      <div className="mb-4">
+        <h2 className="font-display text-xl font-bold">Starter Templates</h2>
+        <p className="text-sm text-muted-foreground">
+          Pre-built document designs for the generator.
+        </p>
+      </div>
 
       <div className="mb-6 flex flex-wrap gap-2">
         {categories.map((c) => (

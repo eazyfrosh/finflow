@@ -4,6 +4,7 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { AuthProvider } from "@/components/providers/auth-provider";
 import { ProjectsProvider } from "@/components/providers/projects-provider";
+import { TemplatesProvider } from "@/components/providers/templates-provider";
 import { Toaster } from "@/components/ui/toaster";
 import { APP_NAME } from "@/lib/constants";
 
@@ -87,8 +88,10 @@ export default function RootLayout({
         >
           <AuthProvider>
             <ProjectsProvider>
-              {children}
-              <Toaster />
+              <TemplatesProvider>
+                {children}
+                <Toaster />
+              </TemplatesProvider>
             </ProjectsProvider>
           </AuthProvider>
         </ThemeProvider>

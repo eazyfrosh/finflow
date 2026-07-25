@@ -1,0 +1,471 @@
+"use client";
+
+import * as React from "react";
+import { useEditor } from "./editor-store";
+import { useEditorView } from "./editor-view";
+import { ElementView } from "./element-view";
+import type { EditorElement } from "@/lib/editor/types";
+import { cn } from "@/lib/utils";
+
+type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+
+interface MoveInteraction {
+  kind: "move";
+  startX: number;
+  startY: number;
+  origin: Record<string, { x: number; y: number }>;
+}
+interface ResizeInteraction {
+  kind: "resize";
+  handle: Handle;
+  startX: number;
+  startY: number;
+  box: { x: number; y: number; w: number; h: number };
+  id: string;
+}
+type Interaction = MoveInteraction | ResizeInteraction;
+
+const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+export function CanvasEditor({
+  surfaceRef,
+}: {
+  surfaceRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const {
+    doc,
+    selectedIds,
+    select,
+    setSelection,
+    updateElements,
+    beginTransient,
+    endTransient,
+  } = useEditor();
+  const { zoom, gridEnabled, snapEnabled, gridSize } = useEditorView();
+
+  const interactionRef = React.useRef<Interaction | null>(null);
+  const snapshotRef = React.useRef<ReturnType<typeof beginTransient> | null>(null);
+  const rectRef = React.useRef<DOMRect | null>(null);
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [marquee, setMarquee] = React.useState<
+    null | { x: number; y: number; w: number; h: number }
+  >(null);
+  const marqueeStart = React.useRef<{ x: number; y: number } | null>(null);
+  const [guides, setGuides] = React.useState<{ v: number[]; h: number[] }>({
+    v: [],
+    h: [],
+  });
+  const editRef = React.useRef<HTMLDivElement | null>(null);
+
+  const toSurface = (clientX: number, clientY: number) => {
+    const rect = rectRef.current!;
+    return {
+      x: (clientX - rect.left) / zoom,
+      y: (clientY - rect.top) / zoom,
+    };
+  };
+
+  // ---- Move / Resize handling ----
+  React.useEffect(() => {
+    function onMove(e: PointerEvent) {
+      const it = interactionRef.current;
+      if (it) {
+        e.preventDefault();
+        const dx = (e.clientX - it.startX) / zoom;
+        const dy = (e.clientY - it.startY) / zoom;
+
+        if (it.kind === "move") {
+          const others = doc.elements.filter((el) => !selectedIds.includes(el.id));
+          // Group bounding box of moving elements.
+          const moving = selectedIds
+            .map((id) => it.origin[id])
+            .filter(Boolean) as { x: number; y: number }[];
+          const movingEls = doc.elements.filter((el) => selectedIds.includes(el.id));
+          let ndx = dx;
+          let ndy = dy;
+          const vLines: number[] = [];
+          const hLines: number[] = [];
+
+          if (snapEnabled && movingEls.length) {
+            const bx = Math.min(...movingEls.map((el, i) => (moving[i]?.x ?? el.x)));
+            const by = Math.min(...movingEls.map((el, i) => (moving[i]?.y ?? el.y)));
+            const bw = Math.max(
+              ...movingEls.map((el, i) => (moving[i]?.x ?? el.x) + el.w),
+            ) - bx;
+            const bh = Math.max(
+              ...movingEls.map((el, i) => (moving[i]?.y ?? el.y) + el.h),
+            ) - by;
+
+            const candX = [0, doc.width / 2, doc.width];
+            const candY = [0, doc.height / 2, doc.height];
+            for (const o of others) {
+              candX.push(o.x, o.x + o.w / 2, o.x + o.w);
+              candY.push(o.y, o.y + o.h / 2, o.y + o.h);
+            }
+            const targetsX = [bx + dx, bx + dx + bw / 2, bx + dx + bw];
+            const targetsY = [by + dy, by + dy + bh / 2, by + dy + bh];
+            const th = 6;
+            for (const t of targetsX) {
+              for (const c of candX) {
+                if (Math.abs(t - c) < th) {
+                  ndx += c - t;
+                  vLines.push(c);
+                  break;
+                }
+              }
+            }
+            for (const t of targetsY) {
+              for (const c of candY) {
+                if (Math.abs(t - c) < th) {
+                  ndy += c - t;
+                  hLines.push(c);
+                  break;
+                }
+              }
+            }
+          }
+
+          setGuides({ v: vLines, h: hLines });
+          updateElements(
+            selectedIds,
+            (el) => {
+              const o = it.origin[el.id];
+              if (!o) return {};
+              let nx = o.x + ndx;
+              let ny = o.y + ndy;
+              if (gridEnabled) {
+                nx = Math.round(nx / gridSize) * gridSize;
+                ny = Math.round(ny / gridSize) * gridSize;
+              }
+              return { x: nx, y: ny };
+            },
+            false,
+          );
+        } else if (it.kind === "resize") {
+          const b = it.box;
+          let { x, y, w, h } = b;
+          if (it.handle.includes("e")) w = b.w + dx;
+          if (it.handle.includes("s")) h = b.h + dy;
+          if (it.handle.includes("w")) {
+            w = b.w - dx;
+            x = b.x + dx;
+          }
+          if (it.handle.includes("n")) {
+            h = b.h - dy;
+            y = b.y + dy;
+          }
+          w = Math.max(12, w);
+          h = Math.max(12, h);
+          if (gridEnabled) {
+            w = Math.round(w / gridSize) * gridSize;
+            h = Math.round(h / gridSize) * gridSize;
+          }
+          const patch: Partial<EditorElement> = { x, y, w, h };
+          const target = doc.elements.find((el) => el.id === it.id);
+          if (target?.type === "text") {
+            // Scale font with vertical resize on corner handles.
+            if (it.handle.length === 2) {
+              const ratio = h / b.h;
+              (patch as { fontSize?: number }).fontSize = Math.max(
+                8,
+                Math.round(target.fontSize * ratio),
+              );
+            }
+          }
+          updateElements([it.id], patch, false);
+        }
+      } else if (marqueeStart.current) {
+        const p = toSurface(e.clientX, e.clientY);
+        const s = marqueeStart.current;
+        setMarquee({
+          x: Math.min(s.x, p.x),
+          y: Math.min(s.y, p.y),
+          w: Math.abs(p.x - s.x),
+          h: Math.abs(p.y - s.y),
+        });
+      }
+    }
+
+    function onUp() {
+      if (interactionRef.current && snapshotRef.current) {
+        endTransient(snapshotRef.current);
+      }
+      if (marqueeStart.current && marquee) {
+        const sel = doc.elements
+          .filter(
+            (el) =>
+              el.x < marquee.x + marquee.w &&
+              el.x + el.w > marquee.x &&
+              el.y < marquee.y + marquee.h &&
+              el.y + el.h > marquee.y,
+          )
+          .map((el) => el.id);
+        setSelection(sel);
+      }
+      interactionRef.current = null;
+      snapshotRef.current = null;
+      marqueeStart.current = null;
+      setMarquee(null);
+      setGuides({ v: [], h: [] });
+    }
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [
+    doc,
+    selectedIds,
+    zoom,
+    gridEnabled,
+    gridSize,
+    snapEnabled,
+    marquee,
+    updateElements,
+    endTransient,
+    setSelection,
+  ]);
+
+  function startMove(e: React.PointerEvent, el: EditorElement) {
+    if (editingId) return;
+    e.stopPropagation();
+    const additive = e.shiftKey;
+    let ids = selectedIds;
+    if (!selectedIds.includes(el.id)) {
+      if (additive) {
+        ids = [...selectedIds, el.id];
+        setSelection(ids);
+      } else {
+        ids = [el.id];
+        select(el.id);
+      }
+    } else if (additive) {
+      ids = selectedIds.filter((i) => i !== el.id);
+      setSelection(ids);
+      return;
+    }
+    if (el.locked) return;
+    rectRef.current = surfaceRef.current!.getBoundingClientRect();
+    snapshotRef.current = beginTransient();
+    const origin: Record<string, { x: number; y: number }> = {};
+    for (const id of ids) {
+      const found = doc.elements.find((x) => x.id === id);
+      if (found) origin[id] = { x: found.x, y: found.y };
+    }
+    interactionRef.current = {
+      kind: "move",
+      startX: e.clientX,
+      startY: e.clientY,
+      origin,
+    };
+  }
+
+  function startResize(e: React.PointerEvent, handle: Handle, el: EditorElement) {
+    e.stopPropagation();
+    rectRef.current = surfaceRef.current!.getBoundingClientRect();
+    snapshotRef.current = beginTransient();
+    interactionRef.current = {
+      kind: "resize",
+      handle,
+      startX: e.clientX,
+      startY: e.clientY,
+      box: { x: el.x, y: el.y, w: el.w, h: el.h },
+      id: el.id,
+    };
+  }
+
+  function onSurfacePointerDown(e: React.PointerEvent) {
+    if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.surface) {
+      setEditingId(null);
+      select(null);
+      rectRef.current = surfaceRef.current!.getBoundingClientRect();
+      const p = toSurface(e.clientX, e.clientY);
+      marqueeStart.current = p;
+    }
+  }
+
+  function commitText() {
+    if (editingId && editRef.current) {
+      updateElements(
+        [editingId],
+        { content: editRef.current.innerText } as Partial<EditorElement>,
+        true,
+      );
+    }
+    setEditingId(null);
+  }
+
+  const bg = doc.background;
+  const background = bg.gradient
+    ? `linear-gradient(${bg.gradient.angle}deg, ${bg.gradient.from}, ${bg.gradient.to})`
+    : bg.color;
+
+  return (
+    <div className="flex h-full w-full items-start justify-center overflow-auto bg-muted/40 p-8">
+      <div
+        style={{
+          transform: `scale(${zoom})`,
+          transformOrigin: "top center",
+        }}
+      >
+        <div
+          ref={surfaceRef}
+          data-surface="true"
+          onPointerDown={onSurfacePointerDown}
+          className="relative shadow-2xl"
+          style={{ width: doc.width, height: doc.height, background }}
+        >
+          {/* Reference image */}
+          {bg.referenceImage && bg.referenceOpacity > 0 && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={bg.referenceImage}
+              alt=""
+              data-surface="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "fill",
+                opacity: bg.referenceOpacity,
+                pointerEvents: "none",
+              }}
+            />
+          )}
+
+          {/* Grid */}
+          {gridEnabled && (
+            <div
+              data-surface="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                backgroundImage:
+                  "linear-gradient(to right, rgba(99,102,241,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(99,102,241,0.12) 1px, transparent 1px)",
+                backgroundSize: `${gridSize * 4}px ${gridSize * 4}px`,
+              }}
+            />
+          )}
+
+          {/* Elements */}
+          {doc.elements.map((el) => {
+            if (!el.visible) return null;
+            const isSelected = selectedIds.includes(el.id);
+            const isEditing = editingId === el.id;
+            const editable = el.type === "text";
+            return (
+              <div
+                key={el.id}
+                onPointerDown={(e) => startMove(e, el)}
+                onDoubleClick={(e) => {
+                  if (editable) {
+                    e.stopPropagation();
+                    select(el.id);
+                    setEditingId(el.id);
+                  }
+                }}
+                className={cn(
+                  "absolute",
+                  el.locked ? "cursor-not-allowed" : "cursor-move",
+                )}
+                style={{
+                  left: el.x,
+                  top: el.y,
+                  width: el.w,
+                  height: el.h,
+                  transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
+                  opacity: el.opacity,
+                  outline: isSelected
+                    ? "2px solid hsl(var(--primary))"
+                    : "1px solid transparent",
+                  outlineOffset: 0,
+                }}
+              >
+                <ElementView
+                  element={el}
+                  editing={isEditing}
+                  editRef={editRef}
+                  onTextInput={() => {}}
+                />
+
+                {/* Resize handles (single selection, unlocked, not editing) */}
+                {isSelected &&
+                  selectedIds.length === 1 &&
+                  !el.locked &&
+                  !isEditing && (
+                    <>
+                      {HANDLES.map((handle) => (
+                        <div
+                          key={handle}
+                          onPointerDown={(e) => startResize(e, handle, el)}
+                          className="absolute z-10 h-2.5 w-2.5 rounded-full border border-white bg-primary shadow"
+                          style={handleStyle(handle)}
+                        />
+                      ))}
+                    </>
+                  )}
+              </div>
+            );
+          })}
+
+          {/* Editing overlay blur-click catcher */}
+          {editingId && (
+            <div
+              className="absolute inset-0"
+              style={{ zIndex: 5 }}
+              data-surface="true"
+              onPointerDown={(e) => {
+                if ((e.target as HTMLElement).dataset.surface) commitText();
+              }}
+            />
+          )}
+
+          {/* Alignment guides */}
+          {guides.v.map((x, i) => (
+            <div
+              key={`v${i}`}
+              className="pointer-events-none absolute top-0 bottom-0 w-px bg-pink-500"
+              style={{ left: x }}
+            />
+          ))}
+          {guides.h.map((y, i) => (
+            <div
+              key={`h${i}`}
+              className="pointer-events-none absolute left-0 right-0 h-px bg-pink-500"
+              style={{ top: y }}
+            />
+          ))}
+
+          {/* Marquee */}
+          {marquee && (
+            <div
+              className="pointer-events-none absolute border border-primary bg-primary/10"
+              style={{
+                left: marquee.x,
+                top: marquee.y,
+                width: marquee.w,
+                height: marquee.h,
+              }}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function handleStyle(handle: Handle): React.CSSProperties {
+  const map: Record<Handle, React.CSSProperties> = {
+    nw: { left: -5, top: -5, cursor: "nwse-resize" },
+    n: { left: "50%", top: -5, marginLeft: -5, cursor: "ns-resize" },
+    ne: { right: -5, top: -5, cursor: "nesw-resize" },
+    e: { right: -5, top: "50%", marginTop: -5, cursor: "ew-resize" },
+    se: { right: -5, bottom: -5, cursor: "nwse-resize" },
+    s: { left: "50%", bottom: -5, marginLeft: -5, cursor: "ns-resize" },
+    sw: { left: -5, bottom: -5, cursor: "nesw-resize" },
+    w: { left: -5, top: "50%", marginTop: -5, cursor: "ew-resize" },
+  };
+  return { position: "absolute", ...map[handle] };
+}
