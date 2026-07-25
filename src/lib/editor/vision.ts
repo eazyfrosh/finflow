@@ -15,6 +15,8 @@ export interface AnalysisBox {
   color: string;
   /** Estimated local background ("paper") color behind the text. */
   paperColor: string;
+  /** Best-guess font family class of the region. */
+  fontClass: "mono" | "serif" | "sans";
   density: number;
 }
 
@@ -187,6 +189,99 @@ function detectPalette(stats: ImageStats, exclude: string): string[] {
 }
 
 /** Row/column projection segmentation to find text-like blocks. */
+/**
+ * Best-guess font family class from the glyph pixels of one text region.
+ * Monospace is detected from uniform character pitch (common on receipts);
+ * serif from stroke-width contrast plus baseline terminal density; otherwise
+ * sans. Only affects a field once the user edits it, so it is conservative.
+ */
+function classifyFont(
+  ink: Uint8Array,
+  width: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): "mono" | "serif" | "sans" {
+  const w = x1 - x0;
+  const h = y1 - y0;
+  if (w < 24 || h < 6) return "sans";
+
+  // Column ink profile → character segment centers.
+  const col = new Array(w).fill(0);
+  let maxCol = 0;
+  for (let x = 0; x < w; x++) {
+    let c = 0;
+    for (let y = y0; y < y1; y++) c += ink[y * width + (x0 + x)];
+    col[x] = c;
+    if (c > maxCol) maxCol = c;
+  }
+  const thr = maxCol * 0.12;
+  const centers: number[] = [];
+  let seg = -1;
+  for (let i = 0; i < w; i++) {
+    const active = col[i] > thr;
+    if (active && seg === -1) seg = i;
+    if (!active && seg !== -1) {
+      centers.push((seg + i - 1) / 2);
+      seg = -1;
+    }
+  }
+  if (seg !== -1) centers.push((seg + w - 1) / 2);
+
+  // Monospace: a strong, consistent advance between consecutive characters.
+  // Kept strict so proportional text is never wrongly monospaced — it's more
+  // jarring to force mono on a proportional field than to miss a mono one.
+  if (centers.length >= 6) {
+    const adv: number[] = [];
+    for (let i = 1; i < centers.length; i++) adv.push(centers[i] - centers[i - 1]);
+    const sorted = [...adv].sort((a, b) => a - b);
+    const med = sorted[Math.floor(sorted.length / 2)] || 1;
+    const kept = adv.filter((a) => a >= med * 0.5 && a <= med * 1.6);
+    if (kept.length >= 5) {
+      const mean = kept.reduce((s, v) => s + v, 0) / kept.length;
+      const varc = kept.reduce((s, v) => s + (v - mean) ** 2, 0) / kept.length;
+      if (Math.sqrt(varc) / (mean || 1) < 0.19) return "mono";
+    }
+  }
+
+  // Serif: high stroke-width contrast and/or heavy baseline/cap terminals.
+  let serifSignals = 0;
+  const runWidths: number[] = [];
+  for (let y = y0; y < y1; y++) {
+    let run = 0;
+    for (let x = x0; x < x1; x++) {
+      if (ink[y * width + x]) run++;
+      else if (run > 0) {
+        runWidths.push(run);
+        run = 0;
+      }
+    }
+    if (run > 0) runWidths.push(run);
+  }
+  if (runWidths.length > 10) {
+    const mean = runWidths.reduce((s, v) => s + v, 0) / runWidths.length;
+    const varc = runWidths.reduce((s, v) => s + (v - mean) ** 2, 0) / runWidths.length;
+    if (Math.sqrt(varc) / (mean || 1) > 0.8) serifSignals++;
+  }
+  const bandRows = (ya: number, yb: number) => {
+    let c = 0;
+    for (let y = ya; y < yb; y++)
+      for (let x = x0; x < x1; x++) c += ink[y * width + x];
+    return c;
+  };
+  const band = Math.max(1, Math.round(h * 0.14));
+  const avgRow = bandRows(y0, y1) / h;
+  if (
+    avgRow > 0 &&
+    (bandRows(y1 - band, y1) / band / avgRow > 1.45 ||
+      bandRows(y0, y0 + band) / band / avgRow > 1.45)
+  ) {
+    serifSignals++;
+  }
+  return serifSignals >= 2 ? "serif" : "sans";
+}
+
 function detectTextBoxes(stats: ImageStats, bgHex: string): AnalysisBox[] {
   const { width, height, data } = stats;
   const bg = hexToRgb(bgHex);
@@ -282,6 +377,7 @@ function detectTextBoxes(stats: ImageStats, bgHex: string): AnalysisBox[] {
         h: (y1 - y0) / height,
         color,
         paperColor,
+        fontClass: classifyFont(ink, width, x0, y0, x1, y1),
         density: n / area,
       });
     };

@@ -38,6 +38,17 @@ function guessFont(heightPx: number): { family: string; weight: number } {
   return { family: "var(--font-sans)", weight: 400 };
 }
 
+/** Pick the closest available font family from the detected class. */
+function familyForClass(
+  cls: "mono" | "serif" | "sans",
+  heightPx: number,
+): { family: string; weight: number } {
+  const weight = heightPx > 28 ? 700 : 400;
+  if (cls === "mono") return { family: "var(--font-mono)", weight };
+  if (cls === "serif") return { family: "Georgia, serif", weight };
+  return guessFont(heightPx);
+}
+
 function cropRegion(
   img: HTMLImageElement,
   box: AnalysisBox,
@@ -136,7 +147,7 @@ export async function buildTemplateFromImage(
     }
 
     const ocrText = words ? wordsInBox(words, box) : "";
-    const { family, weight } = guessFont(hpx);
+    const { family, weight } = familyForClass(box.fontClass, hpx);
     const fontSize = Math.max(10, Math.round(hpx * 0.78));
 
     // Accuracy-first overlay: the uploaded image is the base layer, so the

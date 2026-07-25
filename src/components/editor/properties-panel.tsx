@@ -42,6 +42,7 @@ import type {
   QrElement,
   TableElement,
 } from "@/lib/editor/types";
+import { fitTextPatch } from "@/lib/editor/measure";
 import { cn } from "@/lib/utils";
 
 export function PropertiesPanel() {
@@ -301,10 +302,16 @@ function TextProps({ el }: { el: TextElement }) {
   const set = (patch: Partial<TextElement>) => updateElements([el.id], patch);
 
   // For an imported field, editing content should mask the original beneath it
-  // (paper fill) when there's text, and reveal the original when emptied.
+  // (paper fill) when there's text, reveal the original when emptied, and grow
+  // the field so a longer value isn't clipped.
   const setContent = (value: string) => {
-    if (el.isField && el.maskColor) {
-      set({ content: value, backgroundColor: value.trim() ? el.maskColor : null });
+    if (el.isField) {
+      const grow = value.trim() ? fitTextPatch(el, value) : {};
+      set({
+        content: value,
+        backgroundColor: value.trim() ? el.maskColor ?? null : null,
+        ...grow,
+      });
     } else {
       set({ content: value });
     }

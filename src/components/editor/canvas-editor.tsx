@@ -5,6 +5,7 @@ import { useEditor } from "./editor-store";
 import { useEditorView } from "./editor-view";
 import { ElementView } from "./element-view";
 import type { EditorElement, TextElement } from "@/lib/editor/types";
+import { fitTextPatch } from "@/lib/editor/measure";
 import { cn } from "@/lib/utils";
 
 type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
@@ -334,12 +335,14 @@ export function CanvasEditor({
             false,
           );
         } else {
-          // Replaced: keep the new text on a matching paper-colored mask.
+          // Replaced: keep the new text on a matching paper-colored mask, and
+          // grow the field so a longer value isn't clipped by the tight box.
           updateElements(
             [editingId],
             {
               content: value,
               backgroundColor: t.maskColor ?? t.backgroundColor ?? null,
+              ...fitTextPatch(t, value),
             } as Partial<EditorElement>,
             true,
           );

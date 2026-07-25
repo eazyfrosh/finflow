@@ -95,7 +95,7 @@ function TextView({
         contentEditable
         suppressContentEditableWarning
         onInput={(e) => onInput?.((e.target as HTMLDivElement).innerText)}
-        style={{ ...style, outline: "none" }}
+        style={{ ...style, outline: "none", overflow: "visible", whiteSpace: "pre" }}
       >
         {el.content}
       </div>
