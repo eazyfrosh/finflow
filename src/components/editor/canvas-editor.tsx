@@ -333,6 +333,21 @@ export function CanvasEditor({
     setEditingId(el.id);
   }
 
+  /**
+   * Grow the box as the user types so the text never spills outside its
+   * bounds and overlaps neighbouring elements. Applied transiently (no
+   * history entry) — the commit path records the final size.
+   */
+  function liveGrow(el: EditorElement, value: string) {
+    if (el.type !== "text") return;
+    const t = el as TextElement;
+    // Shrink-to-fit already keeps the text inside the box.
+    if (t.autoFit) return;
+    const patch = t.wrap === false ? fitTextPatch(t, value) : fitHeightPatch(t, value);
+    if (patch.h === t.h && (!("w" in patch) || patch.w === t.w)) return;
+    updateElements([el.id], patch as Partial<EditorElement>, false);
+  }
+
   function cancelEdit() {
     if (editingId && preEditRef.current) {
       updateElements(
@@ -543,7 +558,7 @@ export function CanvasEditor({
                   element={el}
                   editing={isEditing}
                   editRef={editRef}
-                  onTextInput={() => {}}
+                  onTextInput={(value) => liveGrow(el, value)}
                 />
 
                 {/* Resize handles (single selection, unlocked, not editing) */}

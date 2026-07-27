@@ -138,8 +138,9 @@ function TextView({
         style={{
           ...style,
           outline: "none",
-          // Never clip while typing; keep the author's wrap preference.
-          overflow: "visible",
+          // Stay inside the box so typing never spills over neighbouring
+          // elements — the box itself grows as you type instead.
+          overflow: "hidden",
           whiteSpace: wrap ? "pre-wrap" : "pre",
         }}
       >
