@@ -91,11 +91,28 @@ export const CURRENCIES = [
   "SOL",
 ];
 
+/**
+ * Font choices offered in the editor.
+ *
+ * The first three are bundled web fonts loaded via next/font. Arial, Times New
+ * Roman and Courier New are proprietary system fonts — they are referenced as
+ * stacks rather than embedded, so they render using the viewer's locally
+ * installed copy and fall back to a metric-compatible open alternative
+ * (Liberation / Nimbus) or a generic family when unavailable.
+ */
 export const FONT_OPTIONS = [
   { label: "Inter (Sans)", value: "var(--font-sans)" },
   { label: "Space Grotesk (Display)", value: "var(--font-display)" },
   { label: "JetBrains Mono", value: "var(--font-mono)" },
   { label: "Georgia (Serif)", value: "Georgia, serif" },
+  {
+    label: "Arial",
+    value: "Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif",
+  },
+  {
+    label: "Times New Roman",
+    value: "'Times New Roman', 'Liberation Serif', 'Nimbus Roman', Times, serif",
+  },
 ];
 
 export const DOCUMENT_THEMES: DocumentTheme[] = [
