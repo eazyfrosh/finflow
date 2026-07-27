@@ -37,11 +37,18 @@ export function createElement(
         fontStyle: "normal",
         color: "#0f172a",
         align: "left",
-        lineHeight: 1.2,
+        lineHeight: 1.3,
         letterSpacing: 0,
         backgroundColor: null,
-        padding: 0,
+        padding: 4,
         borderRadius: 0,
+        verticalAlign: "middle",
+        wrap: true,
+        autoFit: false,
+        textTransform: "none",
+        underline: false,
+        strikethrough: false,
+        shadow: null,
       };
     case "shape":
       return {

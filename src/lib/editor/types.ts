@@ -6,7 +6,9 @@ export type ElementType =
   | "qr"
   | "table";
 
-export type TextAlign = "left" | "center" | "right";
+export type TextAlign = "left" | "center" | "right" | "justify";
+export type VerticalAlign = "top" | "middle" | "bottom";
+export type TextTransform = "none" | "uppercase" | "lowercase" | "capitalize";
 
 export interface BaseElement {
   id: string;
@@ -38,6 +40,17 @@ export interface TextElement extends BaseElement {
   backgroundColor: string | null;
   padding: number;
   borderRadius: number;
+  /** Vertical placement of the text block inside its box. */
+  verticalAlign?: VerticalAlign;
+  /** Wrap long lines to the box width (default) or keep on one line. */
+  wrap?: boolean;
+  /** Shrink the rendered font size so text fits the box without clipping. */
+  autoFit?: boolean;
+  textTransform?: TextTransform;
+  underline?: boolean;
+  strikethrough?: boolean;
+  /** Optional soft shadow behind the glyphs. */
+  shadow?: { x: number; y: number; blur: number; color: string } | null;
   /** Marks fields the import pipeline identified as editable inputs. */
   isField?: boolean;
   fieldLabel?: string;

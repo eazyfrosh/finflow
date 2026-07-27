@@ -5,6 +5,9 @@ import {
   AlignLeft,
   AlignCenter,
   AlignRight,
+  AlignJustify,
+  Underline,
+  Strikethrough,
   AlignStartVertical,
   AlignCenterVertical,
   AlignEndVertical,
@@ -403,21 +406,94 @@ function TextProps({ el }: { el: TextElement }) {
         <IconToggle active={el.align === "right"} onClick={() => set({ align: "right" })} title="Right">
           <AlignRight className="h-4 w-4" />
         </IconToggle>
+        <IconToggle
+          active={el.align === "justify"}
+          onClick={() => set({ align: "justify" })}
+          title="Justify"
+        >
+          <AlignJustify className="h-4 w-4" />
+        </IconToggle>
       </div>
+
+      <div className="flex gap-1.5">
+        <IconToggle
+          active={!!el.underline}
+          onClick={() => set({ underline: !el.underline })}
+          title="Underline"
+        >
+          <Underline className="h-4 w-4" />
+        </IconToggle>
+        <IconToggle
+          active={!!el.strikethrough}
+          onClick={() => set({ strikethrough: !el.strikethrough })}
+          title="Strikethrough"
+        >
+          <Strikethrough className="h-4 w-4" />
+        </IconToggle>
+        <IconToggle
+          active={(el.verticalAlign ?? "middle") === "top"}
+          onClick={() => set({ verticalAlign: "top" })}
+          title="Align text top"
+        >
+          <AlignStartHorizontal className="h-4 w-4" />
+        </IconToggle>
+        <IconToggle
+          active={(el.verticalAlign ?? "middle") === "middle"}
+          onClick={() => set({ verticalAlign: "middle" })}
+          title="Align text middle"
+        >
+          <AlignCenterHorizontal className="h-4 w-4" />
+        </IconToggle>
+        <IconToggle
+          active={(el.verticalAlign ?? "middle") === "bottom"}
+          onClick={() => set({ verticalAlign: "bottom" })}
+          title="Align text bottom"
+        >
+          <AlignEndHorizontal className="h-4 w-4" />
+        </IconToggle>
+      </div>
+
       <Field label="Text color">
         <ColorField value={el.color} onChange={(v) => set({ color: v })} />
       </Field>
+      <Field label="Letter case">
+        <Select
+          value={el.textTransform ?? "none"}
+          onChange={(e) =>
+            set({ textTransform: e.target.value as TextElement["textTransform"] })
+          }
+          className="h-8 text-xs"
+        >
+          <option value="none">Normal</option>
+          <option value="uppercase">UPPERCASE</option>
+          <option value="lowercase">lowercase</option>
+          <option value="capitalize">Capitalize</option>
+        </Select>
+      </Field>
+      <Field label={`Line height · ${el.lineHeight.toFixed(2)}`}>
+        <input
+          type="range"
+          min={0.8}
+          max={3}
+          step={0.05}
+          value={el.lineHeight}
+          onChange={(e) => set({ lineHeight: Number(e.target.value) })}
+          className="w-full accent-[hsl(var(--primary))]"
+        />
+      </Field>
+      <Field label={`Letter spacing · ${el.letterSpacing}px`}>
+        <input
+          type="range"
+          min={-3}
+          max={16}
+          step={0.5}
+          value={el.letterSpacing}
+          onChange={(e) => set({ letterSpacing: Number(e.target.value) })}
+          className="w-full accent-[hsl(var(--primary))]"
+        />
+      </Field>
+
       <div className="grid grid-cols-2 gap-2">
-        <Field label="Line height">
-          <NumberField
-            value={el.lineHeight * 10}
-            step={1}
-            onChange={(v) => set({ lineHeight: v / 10 })}
-          />
-        </Field>
-        <Field label="Letter spacing">
-          <NumberField value={el.letterSpacing} onChange={(v) => set({ letterSpacing: v })} />
-        </Field>
         <Field label="Padding">
           <NumberField value={el.padding} min={0} onChange={(v) => set({ padding: v })} />
         </Field>
@@ -425,6 +501,32 @@ function TextProps({ el }: { el: TextElement }) {
           <NumberField value={el.borderRadius} min={0} onChange={(v) => set({ borderRadius: v })} />
         </Field>
       </div>
+
+      <div className="flex items-center justify-between">
+        <div>
+          <Label className="text-xs">Wrap text</Label>
+          <p className="text-[10px] text-muted-foreground">
+            Off keeps everything on one line
+          </p>
+        </div>
+        <Switch
+          checked={el.wrap !== false}
+          onCheckedChange={(v) => set({ wrap: v })}
+        />
+      </div>
+      <div className="flex items-center justify-between">
+        <div>
+          <Label className="text-xs">Shrink to fit</Label>
+          <p className="text-[10px] text-muted-foreground">
+            Auto-reduce size so text fits the box
+          </p>
+        </div>
+        <Switch
+          checked={!!el.autoFit}
+          onCheckedChange={(v) => set({ autoFit: v })}
+        />
+      </div>
+
       <div className="flex items-center justify-between">
         <Label className="text-xs">Background fill</Label>
         <Switch
@@ -434,6 +536,49 @@ function TextProps({ el }: { el: TextElement }) {
       </div>
       {el.backgroundColor !== null && (
         <ColorField value={el.backgroundColor} onChange={(v) => set({ backgroundColor: v })} />
+      )}
+
+      <div className="flex items-center justify-between">
+        <Label className="text-xs">Text shadow</Label>
+        <Switch
+          checked={!!el.shadow}
+          onCheckedChange={(v) =>
+            set({
+              shadow: v ? { x: 0, y: 2, blur: 6, color: "#00000055" } : null,
+            })
+          }
+        />
+      </div>
+      {el.shadow && (
+        <>
+          <div className="grid grid-cols-3 gap-2">
+            <Field label="X">
+              <NumberField
+                value={el.shadow.x}
+                onChange={(v) => set({ shadow: { ...el.shadow!, x: v } })}
+              />
+            </Field>
+            <Field label="Y">
+              <NumberField
+                value={el.shadow.y}
+                onChange={(v) => set({ shadow: { ...el.shadow!, y: v } })}
+              />
+            </Field>
+            <Field label="Blur">
+              <NumberField
+                value={el.shadow.blur}
+                min={0}
+                onChange={(v) => set({ shadow: { ...el.shadow!, blur: v } })}
+              />
+            </Field>
+          </div>
+          <Field label="Shadow color">
+            <ColorField
+              value={el.shadow.color.slice(0, 7)}
+              onChange={(v) => set({ shadow: { ...el.shadow!, color: v } })}
+            />
+          </Field>
+        </>
       )}
     </Group>
   );

@@ -48,6 +48,28 @@ export function ElementView({
   }
 }
 
+/**
+ * Approximate the largest font size (up to the element's own size) at which
+ * the content still fits the box. Uses a metric-free estimate so it is safe to
+ * call during render — exact layout is still done by the browser.
+ */
+function autoFitSize(el: TextElement): number {
+  const availW = Math.max(1, el.w - el.padding * 2);
+  const availH = Math.max(1, el.h - el.padding * 2);
+  const paragraphs = (el.content || " ").split("\n");
+
+  for (let size = el.fontSize; size > 6; size -= 1) {
+    const avgChar = size * 0.55 + el.letterSpacing;
+    const perLine = Math.max(1, Math.floor(availW / Math.max(1, avgChar)));
+    const lines = paragraphs.reduce(
+      (sum, p) => sum + Math.max(1, Math.ceil(p.length / perLine)),
+      0,
+    );
+    if (lines * size * el.lineHeight <= availH) return size;
+  }
+  return 6;
+}
+
 function TextView({
   el,
   editing,
@@ -59,50 +81,81 @@ function TextView({
   editRef?: React.RefObject<HTMLDivElement | null>;
   onInput?: (value: string) => void;
 }) {
+  const wrap = el.wrap !== false;
+  const vAlign = el.verticalAlign ?? "middle";
+  const fontSize = el.autoFit ? autoFitSize(el) : el.fontSize;
+
   const style: React.CSSProperties = {
     width: "100%",
     height: "100%",
     display: "flex",
     flexDirection: "column",
-    justifyContent: "center",
-    alignItems:
-      el.align === "center"
-        ? "center"
-        : el.align === "right"
+    justifyContent:
+      vAlign === "top"
+        ? "flex-start"
+        : vAlign === "bottom"
           ? "flex-end"
-          : "flex-start",
+          : "center",
+    // Stretch so multi-line blocks fill the box and `textAlign` controls
+    // horizontal placement consistently across every line.
+    alignItems: "stretch",
     textAlign: el.align,
     fontFamily: el.fontFamily,
-    fontSize: el.fontSize,
+    fontSize,
     fontWeight: el.fontWeight,
     fontStyle: el.fontStyle,
     color: el.color,
     lineHeight: el.lineHeight,
     letterSpacing: el.letterSpacing,
+    textTransform: el.textTransform ?? "none",
+    textDecoration:
+      [el.underline ? "underline" : "", el.strikethrough ? "line-through" : ""]
+        .filter(Boolean)
+        .join(" ") || "none",
+    textShadow: el.shadow
+      ? `${el.shadow.x}px ${el.shadow.y}px ${el.shadow.blur}px ${el.shadow.color}`
+      : undefined,
     background: el.backgroundColor ?? "transparent",
     padding: el.padding,
     borderRadius: el.borderRadius,
     overflow: "hidden",
-    wordBreak: "break-word",
-    whiteSpace: "pre-wrap",
+    wordBreak: wrap ? "break-word" : "normal",
+    whiteSpace: wrap ? "pre-wrap" : "pre",
     cursor: editing ? "text" : "inherit",
   };
 
   if (editing) {
     return (
+      // Distinct key from the display node: typing mutates this DOM directly,
+      // so React must remount rather than reuse it when the edit ends —
+      // otherwise a cancelled edit's text would linger on screen.
       <div
+        key="editing"
         ref={editRef}
         contentEditable
         suppressContentEditableWarning
         onInput={(e) => onInput?.((e.target as HTMLDivElement).innerText)}
-        style={{ ...style, outline: "none", overflow: "visible", whiteSpace: "pre" }}
+        style={{
+          ...style,
+          outline: "none",
+          // Never clip while typing; keep the author's wrap preference.
+          overflow: "visible",
+          whiteSpace: wrap ? "pre-wrap" : "pre",
+          // Auto-fit is a display convenience; edit at the real size so the
+          // caret and selection line up with what is typed.
+          fontSize: el.fontSize,
+        }}
       >
         {el.content}
       </div>
     );
   }
 
-  return <div style={style}>{el.content || " "}</div>;
+  return (
+    <div key="display" style={style}>
+      {el.content || " "}
+    </div>
+  );
 }
 
 function ImageView({ el }: { el: ImageElement }) {

@@ -5,7 +5,7 @@ import { useEditor } from "./editor-store";
 import { useEditorView } from "./editor-view";
 import { ElementView } from "./element-view";
 import type { EditorElement, TextElement } from "@/lib/editor/types";
-import { fitTextPatch } from "@/lib/editor/measure";
+import { fitTextPatch, fitHeightPatch } from "@/lib/editor/measure";
 import { cn } from "@/lib/utils";
 
 type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
@@ -57,6 +57,9 @@ export function CanvasEditor({
     h: [],
   });
   const editRef = React.useRef<HTMLDivElement | null>(null);
+  // Snapshot of the element's text state before an inline edit, so Escape can
+  // cancel cleanly and leave no trace.
+  const preEditRef = React.useRef<Partial<TextElement> | null>(null);
 
   // Focus the inline editor and place the caret at the end when editing starts.
   React.useEffect(() => {
@@ -243,7 +246,10 @@ export function CanvasEditor({
   ]);
 
   function startMove(e: React.PointerEvent, el: EditorElement) {
-    if (editingId) return;
+    // Let clicks inside the element being edited place the caret instead of
+    // starting a drag; clicking a different element commits the edit first.
+    if (editingId === el.id) return;
+    if (editingId) commitText();
     e.stopPropagation();
     const additive = e.shiftKey;
     let ids = selectedIds;
@@ -301,9 +307,16 @@ export function CanvasEditor({
   }
 
   function beginEdit(el: EditorElement) {
-    if (el.type !== "text") return;
+    if (el.type !== "text" || el.locked) return;
     select(el.id);
     const t = el as TextElement;
+    preEditRef.current = {
+      content: t.content,
+      backgroundColor: t.backgroundColor,
+      x: t.x,
+      w: t.w,
+      h: t.h,
+    };
     // For an imported field, prefill the recognized value and mask the
     // original so the user edits on a clean surface. Done transiently so a
     // cancelled edit leaves no trace.
@@ -318,6 +331,18 @@ export function CanvasEditor({
       );
     }
     setEditingId(el.id);
+  }
+
+  function cancelEdit() {
+    if (editingId && preEditRef.current) {
+      updateElements(
+        [editingId],
+        preEditRef.current as Partial<EditorElement>,
+        false,
+      );
+    }
+    preEditRef.current = null;
+    setEditingId(null);
   }
 
   function commitText() {
@@ -347,16 +372,73 @@ export function CanvasEditor({
             true,
           );
         }
-      } else {
+      } else if (el && el.type === "text") {
+        // Plain text: grow so nothing clips. Wrapping boxes keep the author's
+        // width and grow downward; no-wrap boxes grow along the line.
+        const t = el as TextElement;
+        const grow =
+          t.autoFit || !value.trim()
+            ? {}
+            : t.wrap === false
+              ? fitTextPatch(t, value)
+              : fitHeightPatch(t, value);
         updateElements(
           [editingId],
-          { content: value } as Partial<EditorElement>,
+          { content: value, ...grow } as Partial<EditorElement>,
           true,
         );
       }
     }
+    preEditRef.current = null;
     setEditingId(null);
   }
+
+  // Inline-editing keys: Escape cancels, Enter commits, Shift+Enter newline.
+  // Registered in the capture phase so it runs before the page-level handler.
+  const editingRef = React.useRef(editingId);
+  editingRef.current = editingId;
+  React.useEffect(() => {
+    if (!editingId) return;
+    function onKey(e: KeyboardEvent) {
+      if (!editingRef.current) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelEdit();
+      } else if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        commitText();
+      }
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingId, doc]);
+
+  // Enter or F2 starts editing the selected text element (Canva/Figma style).
+  React.useEffect(() => {
+    if (editingId) return;
+    function onKey(e: KeyboardEvent) {
+      const target = e.target as HTMLElement;
+      if (
+        target.isContentEditable ||
+        ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
+      ) {
+        return;
+      }
+      if (e.key !== "Enter" && e.key !== "F2") return;
+      if (selectedIds.length !== 1) return;
+      const el = doc.elements.find((x) => x.id === selectedIds[0]);
+      if (el?.type === "text" && !el.locked) {
+        e.preventDefault();
+        beginEdit(el);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingId, selectedIds, doc]);
 
   const bg = doc.background;
   const background = bg.gradient

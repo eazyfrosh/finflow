@@ -26,6 +26,45 @@ export function measureTextWidth(text: string, el: TextElement): number {
 }
 
 /**
+ * Measure the rendered height of text wrapped to the element's current width,
+ * using its exact typography. Client-side only.
+ */
+export function measureWrappedHeight(text: string, el: TextElement): number {
+  if (typeof document === "undefined") return el.h;
+  const box = document.createElement("div");
+  box.style.position = "absolute";
+  box.style.left = "-9999px";
+  box.style.top = "-9999px";
+  box.style.visibility = "hidden";
+  box.style.width = `${Math.max(1, el.w - el.padding * 2)}px`;
+  box.style.whiteSpace = "pre-wrap";
+  box.style.wordBreak = "break-word";
+  box.style.fontFamily = el.fontFamily;
+  box.style.fontSize = `${el.fontSize}px`;
+  box.style.fontWeight = String(el.fontWeight);
+  box.style.fontStyle = el.fontStyle;
+  box.style.lineHeight = String(el.lineHeight);
+  box.style.letterSpacing = `${el.letterSpacing}px`;
+  box.textContent = text.length ? text : " ";
+  document.body.appendChild(box);
+  const h = box.getBoundingClientRect().height;
+  document.body.removeChild(box);
+  return h;
+}
+
+/**
+ * Height-only growth for wrapping text boxes: the author's chosen width is
+ * preserved and the box grows downward so nothing clips.
+ */
+export function fitHeightPatch(
+  el: TextElement,
+  value: string,
+): Pick<TextElement, "h"> {
+  const need = Math.ceil(measureWrappedHeight(value, el) + el.padding * 2 + 2);
+  return { h: Math.max(el.h, need) };
+}
+
+/**
  * Compute a size/position patch so a text field grows to fit its content
  * instead of clipping. The field only ever grows (never shrinks), and the
  * growth is anchored by the field's alignment so right/center-aligned values
