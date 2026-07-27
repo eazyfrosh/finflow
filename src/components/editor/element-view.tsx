@@ -141,9 +141,6 @@ function TextView({
           // Never clip while typing; keep the author's wrap preference.
           overflow: "visible",
           whiteSpace: wrap ? "pre-wrap" : "pre",
-          // Auto-fit is a display convenience; edit at the real size so the
-          // caret and selection line up with what is typed.
-          fontSize: el.fontSize,
         }}
       >
         {el.content}

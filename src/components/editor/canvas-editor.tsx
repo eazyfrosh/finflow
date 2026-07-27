@@ -526,9 +526,16 @@ export function CanvasEditor({
                   height: el.h,
                   transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
                   opacity: el.opacity,
-                  outline: isSelected
+                  // Lift the element being edited above both the other
+                  // elements and the click-catcher, so the text you are
+                  // typing is never painted over and clicks inside it place
+                  // the caret instead of ending the edit.
+                  zIndex: isEditing ? 30 : undefined,
+                  outline: isEditing
                     ? "2px solid hsl(var(--primary))"
-                    : "1px solid transparent",
+                    : isSelected
+                      ? "2px solid hsl(var(--primary))"
+                      : "1px solid transparent",
                   outlineOffset: 0,
                 }}
               >
@@ -559,7 +566,9 @@ export function CanvasEditor({
             );
           })}
 
-          {/* Editing overlay blur-click catcher */}
+          {/* Click-away catcher: commits the edit when clicking off the text.
+              Sits below the edited element (z-30) so it never intercepts
+              clicks meant to position the caret. */}
           {editingId && (
             <div
               className="absolute inset-0"
