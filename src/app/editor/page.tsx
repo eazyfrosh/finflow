@@ -14,6 +14,7 @@ import { EditorToolbar } from "@/components/editor/editor-toolbar";
 import { PropertiesPanel } from "@/components/editor/properties-panel";
 import { LayersPanel } from "@/components/editor/layers-panel";
 import { ImportDialog } from "@/components/editor/import-dialog";
+import { PsdImportDialog } from "@/components/editor/psd-import-dialog";
 import { LogoMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +29,7 @@ function EditorPageInner() {
   const { getTemplate, loading } = useTemplates();
   const id = params.get("id");
   const importFlag = params.get("import") === "1";
+  const psdFlag = params.get("psd") === "1";
 
   const [initial, setInitial] = React.useState<{
     doc: EditorDoc;
@@ -47,11 +49,15 @@ function EditorPageInner() {
     }
     setInitial({
       doc: createBlankDoc(),
-      name: importFlag ? "Imported template" : "Untitled template",
+      name: psdFlag
+        ? "PSD template"
+        : importFlag
+          ? "Imported template"
+          : "Untitled template",
       id: null,
-      source: importFlag ? "import" : "blank",
+      source: importFlag || psdFlag ? "import" : "blank",
     });
-  }, [loading, initial, id, importFlag, getTemplate]);
+  }, [loading, initial, id, importFlag, psdFlag, getTemplate]);
 
   if (!initial) {
     return (
@@ -72,6 +78,7 @@ function EditorPageInner() {
           initialId={initial.id}
           source={initial.source}
           autoImport={importFlag && !initial.id}
+          autoPsd={psdFlag && !initial.id}
         />
       </EditorProvider>
     </EditorViewProvider>
@@ -83,11 +90,13 @@ function Workspace({
   initialId,
   source,
   autoImport,
+  autoPsd,
 }: {
   initialName: string;
   initialId: string | null;
   source: "import" | "blank";
   autoImport: boolean;
+  autoPsd: boolean;
 }) {
   const router = useRouter();
   const {
@@ -107,6 +116,7 @@ function Workspace({
   const currentId = React.useRef<string | null>(initialId);
   const sourceRef = React.useRef(source);
   const [importOpen, setImportOpen] = React.useState(autoImport);
+  const [psdOpen, setPsdOpen] = React.useState(autoPsd);
   const [exporting, setExporting] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [savedAt, setSavedAt] = React.useState<number | null>(null);
@@ -241,6 +251,13 @@ function Workspace({
           <Button
             variant="outline"
             size="sm"
+            onClick={() => setPsdOpen(true)}
+          >
+            <Layers className="h-4 w-4" /> Import PSD
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => setImportOpen(true)}
           >
             <Sparkles className="h-4 w-4" /> AI Import
@@ -332,6 +349,17 @@ function Workspace({
           sourceRef.current = "import";
           currentId.current = null;
           router.replace("/editor?import=1");
+        }}
+      />
+
+      <PsdImportDialog
+        open={psdOpen}
+        onOpenChange={setPsdOpen}
+        onImported={(newDoc, suggested) => {
+          replaceDoc(newDoc);
+          setName(suggested);
+          sourceRef.current = "import";
+          currentId.current = null;
         }}
       />
     </div>

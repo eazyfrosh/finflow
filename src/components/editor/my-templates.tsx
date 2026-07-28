@@ -13,6 +13,7 @@ import {
   Star,
   Wand2,
   FileStack,
+  Layers,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTemplates } from "@/components/providers/templates-provider";
@@ -110,6 +111,9 @@ export function MyTemplates() {
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => router.push("/editor")}>
             <Plus className="h-4 w-4" /> Blank canvas
+          </Button>
+          <Button variant="outline" onClick={() => router.push("/editor?psd=1")}>
+            <Layers className="h-4 w-4" /> Import PSD
           </Button>
           <Button variant="gradient" onClick={() => router.push("/editor?import=1")}>
             <Sparkles className="h-4 w-4" /> AI Import
