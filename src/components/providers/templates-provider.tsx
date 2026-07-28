@@ -1,9 +1,11 @@
 "use client";
 
 import * as React from "react";
+import { toast } from "sonner";
 import { useAuth } from "./auth-provider";
 import type { EditorDoc, EditorTemplate } from "@/lib/editor/types";
 import { newId } from "@/lib/editor/types";
+import { idbGet, idbSet, migrateFromLocalStorage } from "@/lib/editor/idb-store";
 
 interface TemplatesContextValue {
   templates: EditorTemplate[];
@@ -31,6 +33,9 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [templates, setTemplates] = React.useState<EditorTemplate[]>([]);
   const [loading, setLoading] = React.useState(true);
+  // Latest list, for callbacks that must not close over a stale render.
+  const templatesRef = React.useRef(templates);
+  templatesRef.current = templates;
 
   React.useEffect(() => {
     if (!user) {
@@ -38,25 +43,44 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
       return;
     }
-    try {
-      const raw = localStorage.getItem(key(user.uid));
-      setTemplates(raw ? JSON.parse(raw) : []);
-    } catch {
-      setTemplates([]);
-    }
-    setLoading(false);
+    let cancelled = false;
+    const load = async () => {
+      const k = key(user.uid);
+      let list = await idbGet<EditorTemplate[]>(k);
+      if (list === null) {
+        // First run after the move to IndexedDB.
+        list = await migrateFromLocalStorage<EditorTemplate[]>(k);
+      }
+      if (!cancelled) {
+        setTemplates(Array.isArray(list) ? list : []);
+        setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
   }, [user]);
 
+  /**
+   * Write through to storage. A failed write used to be swallowed, so the UI
+   * would show a change (a delete, say) that never reached disk and reverted
+   * on reload — surface it instead.
+   */
   const persist = React.useCallback(
     (next: EditorTemplate[]) => {
+      const previous = templatesRef.current;
       setTemplates(next);
-      if (user) {
-        try {
-          localStorage.setItem(key(user.uid), JSON.stringify(next));
-        } catch {
-          /* ignore quota errors */
-        }
-      }
+      if (!user) return;
+      idbSet(key(user.uid), next).catch((e: unknown) => {
+        setTemplates(previous);
+        toast.error("Couldn't save your changes", {
+          description:
+            e instanceof Error
+              ? e.message
+              : "Browser storage rejected the write.",
+        });
+      });
     },
     [user],
   );
@@ -96,9 +120,6 @@ export function TemplatesProvider({ children }: { children: React.ReactNode }) {
     },
     [persist, user],
   );
-
-  const templatesRef = React.useRef(templates);
-  templatesRef.current = templates;
 
   const getTemplate = React.useCallback(
     (id: string) => templatesRef.current.find((t) => t.id === id),

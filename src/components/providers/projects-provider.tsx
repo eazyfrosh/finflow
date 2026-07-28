@@ -1,7 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { toast } from "sonner";
 import { useAuth } from "./auth-provider";
+import {
+  idbGet,
+  idbSet,
+  migrateFromLocalStorage,
+} from "@/lib/editor/idb-store";
 import type { Project, Folder, DocumentData } from "@/lib/types";
 import { createDefaultDocument } from "@/lib/document-defaults";
 import { db, isFirebaseConfigured } from "@/lib/firebase";
@@ -75,6 +81,9 @@ function seedProjects(ownerId: string): Project[] {
 export function ProjectsProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [projects, setProjects] = React.useState<Project[]>([]);
+  // Latest list, so a failed write can roll the UI back accurately.
+  const projectsRef = React.useRef(projects);
+  projectsRef.current = projects;
   const [folders, setFolders] = React.useState<Folder[]>([]);
   const [loading, setLoading] = React.useState(true);
 
@@ -90,10 +99,26 @@ export function ProjectsProvider({ children }: { children: React.ReactNode }) {
     async function load() {
       setLoading(true);
       try {
-        const rawP = localStorage.getItem(storageKey(user!.uid));
-        const rawF = localStorage.getItem(foldersKey(user!.uid));
-        let loadedProjects: Project[] = rawP ? JSON.parse(rawP) : [];
-        const loadedFolders: Folder[] = rawF ? JSON.parse(rawF) : [];
+        const pKey = storageKey(user!.uid);
+        const fKey = foldersKey(user!.uid);
+
+        let storedProjects = await idbGet<Project[]>(pKey);
+        const hadStored = storedProjects !== null;
+        if (storedProjects === null) {
+          storedProjects = await migrateFromLocalStorage<Project[]>(pKey);
+        }
+        let storedFolders = await idbGet<Folder[]>(fKey);
+        if (storedFolders === null) {
+          storedFolders = await migrateFromLocalStorage<Folder[]>(fKey);
+        }
+
+        let loadedProjects: Project[] = Array.isArray(storedProjects)
+          ? storedProjects
+          : [];
+        const loadedFolders: Folder[] = Array.isArray(storedFolders)
+          ? storedFolders
+          : [];
+        const everStored = hadStored || storedProjects !== null;
 
         if (isFirebaseConfigured && db) {
           try {
@@ -108,12 +133,11 @@ export function ProjectsProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        if (loadedProjects.length === 0 && !rawP) {
+        // Seed sample projects only on a genuinely first visit — never after
+        // the user has deleted everything.
+        if (loadedProjects.length === 0 && !everStored) {
           loadedProjects = seedProjects(user!.uid);
-          localStorage.setItem(
-            storageKey(user!.uid),
-            JSON.stringify(loadedProjects),
-          );
+          await idbSet(pKey, loadedProjects).catch(() => {});
         }
         if (!cancelled) {
           setProjects(loadedProjects);
@@ -132,12 +156,18 @@ export function ProjectsProvider({ children }: { children: React.ReactNode }) {
   const persist = React.useCallback(
     (next: Project[]) => {
       if (!user) return;
+      const previous = projectsRef.current;
       setProjects(next);
-      try {
-        localStorage.setItem(storageKey(user.uid), JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
+      // Projects can carry uploaded logos as base64, so writes can exceed
+      // storage limits. Roll back and say so rather than silently keeping a
+      // change that never reached disk.
+      idbSet(storageKey(user.uid), next).catch((e: unknown) => {
+        setProjects(previous);
+        toast.error("Couldn't save your changes", {
+          description:
+            e instanceof Error ? e.message : "Browser storage rejected the write.",
+        });
+      });
     },
     [user],
   );
@@ -146,11 +176,9 @@ export function ProjectsProvider({ children }: { children: React.ReactNode }) {
     (next: Folder[]) => {
       if (!user) return;
       setFolders(next);
-      try {
-        localStorage.setItem(foldersKey(user.uid), JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
+      idbSet(foldersKey(user.uid), next).catch(() => {
+        toast.error("Couldn't save your folders");
+      });
     },
     [user],
   );
