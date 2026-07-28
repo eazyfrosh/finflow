@@ -1,28 +1,45 @@
 import type { TextElement } from "./types";
 
+export interface FontSpec {
+  fontFamily: string;
+  fontSize: number;
+  fontWeight?: number;
+  fontStyle?: string;
+  letterSpacing?: number;
+}
+
 /**
- * Measure the rendered pixel width of a single line using the element's exact
- * font styling. Uses a detached, hidden span so CSS variables (e.g. the app
- * fonts) resolve. Client-side only.
+ * Measure the rendered pixel width of a single line for an arbitrary font
+ * spec. Uses a detached, hidden span so CSS variables (e.g. the app fonts)
+ * resolve. Client-side only; returns 0 when there is no DOM.
  */
-export function measureTextWidth(text: string, el: TextElement): number {
-  if (typeof document === "undefined") return el.w;
+export function measureLineWidth(text: string, font: FontSpec): number {
+  if (typeof document === "undefined") return 0;
   const span = document.createElement("span");
   span.style.position = "absolute";
   span.style.left = "-9999px";
   span.style.top = "-9999px";
   span.style.visibility = "hidden";
   span.style.whiteSpace = "pre";
-  span.style.fontFamily = el.fontFamily;
-  span.style.fontSize = `${el.fontSize}px`;
-  span.style.fontWeight = String(el.fontWeight);
-  span.style.fontStyle = el.fontStyle;
-  span.style.letterSpacing = `${el.letterSpacing}px`;
+  span.style.fontFamily = font.fontFamily;
+  span.style.fontSize = `${font.fontSize}px`;
+  span.style.fontWeight = String(font.fontWeight ?? 400);
+  span.style.fontStyle = font.fontStyle ?? "normal";
+  span.style.letterSpacing = `${font.letterSpacing ?? 0}px`;
   span.textContent = text.length ? text : " ";
   document.body.appendChild(span);
   const w = span.getBoundingClientRect().width;
   document.body.removeChild(span);
   return w;
+}
+
+/**
+ * Measure the rendered pixel width of a single line using the element's exact
+ * font styling.
+ */
+export function measureTextWidth(text: string, el: TextElement): number {
+  if (typeof document === "undefined") return el.w;
+  return measureLineWidth(text, el);
 }
 
 /**

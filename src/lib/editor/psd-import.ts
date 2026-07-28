@@ -21,6 +21,7 @@ import type {
   TextAlign,
 } from "./types";
 import { newId } from "./types";
+import { measureLineWidth, type FontSpec } from "./measure";
 
 export interface PsdImportProgress {
   stage: "reading" | "mapping" | "done";
@@ -102,6 +103,7 @@ function resolveTextBox(
   fontSize: number,
   lineHeight: number,
   content: string,
+  font: FontSpec,
 ): { left: number; top: number; w: number; h: number; estimated: boolean } {
   const left = layer.left ?? 0;
   const top = layer.top ?? 0;
@@ -140,17 +142,23 @@ function resolveTextBox(
     };
   }
 
-  // Estimate: size the box to the content, clamped to the page width.
+  // Estimate: measure the actual rendered text so the box is wide enough for
+  // the real glyphs. A character-count guess under-estimates for wide fonts
+  // and forces needless wrapping.
   const lines = (content || " ").split("\n");
-  const longest = Math.max(1, ...lines.map((l) => l.length));
-  const wanted = Math.round(longest * fontSize * 0.55) + 8;
-  const maxW = Math.max(80, docWidth - left);
-  const estW = Math.min(Math.max(60, wanted), maxW);
-  const perLine = Math.max(1, Math.floor(estW / Math.max(1, fontSize * 0.55)));
-  const totalLines = lines.reduce(
-    (sum, l) => sum + Math.max(1, Math.ceil(l.length / perLine)),
-    0,
+  const widest = Math.max(
+    1,
+    ...lines.map((l) => measureLineWidth(l, font)),
   );
+  const maxW = Math.max(80, docWidth - left);
+  const estW = Math.min(Math.max(60, Math.ceil(widest) + 12), maxW);
+
+  // How many display lines each source line needs at that width.
+  const totalLines = lines.reduce((sum, l) => {
+    const lw = measureLineWidth(l, font);
+    return sum + Math.max(1, Math.ceil(lw / Math.max(1, estW - 12)));
+  }, 0);
+
   return {
     left,
     top,
@@ -205,7 +213,29 @@ function mapLayer(layer: Layer, ctx: MapContext, parentHidden: boolean) {
       leading && fontSize ? Math.max(0.8, leading / fontSize) : 1.25;
 
     const content = (layer.text.text ?? "").replace(/\r/g, "\n");
-    const boxed = resolveTextBox(layer, ctx.docWidth, fontSize, lineHeight, content);
+    const weight =
+      style.fauxBold || /bold|black|heavy/i.test(style.font?.name ?? "")
+        ? 700
+        : 400;
+    const italic =
+      style.fauxItalic || /italic|oblique/i.test(style.font?.name ?? "")
+        ? "italic"
+        : "normal";
+    const tracking = style.tracking ? (style.tracking / 1000) * fontSize : 0;
+    const boxed = resolveTextBox(
+      layer,
+      ctx.docWidth,
+      fontSize,
+      lineHeight,
+      content,
+      {
+        fontFamily: family,
+        fontSize,
+        fontWeight: weight,
+        fontStyle: italic,
+        letterSpacing: tracking,
+      },
+    );
 
     const el: TextElement = {
       id: newId(),
@@ -223,12 +253,12 @@ function mapLayer(layer: Layer, ctx: MapContext, parentHidden: boolean) {
       content,
       fontFamily: family,
       fontSize,
-      fontWeight: style.fauxBold || /bold|black|heavy/i.test(style.font?.name ?? "") ? 700 : 400,
-      fontStyle: style.fauxItalic || /italic|oblique/i.test(style.font?.name ?? "") ? "italic" : "normal",
+      fontWeight: weight,
+      fontStyle: italic,
       color: colorToHex(style.fillColor),
       align: mapAlign(layer.text.paragraphStyle?.justification),
       lineHeight,
-      letterSpacing: style.tracking ? (style.tracking / 1000) * fontSize : 0,
+      letterSpacing: tracking,
       backgroundColor: null,
       padding: 0,
       borderRadius: 0,

@@ -119,7 +119,11 @@ function TextView({
     padding: el.padding,
     borderRadius: el.borderRadius,
     overflow: "hidden",
-    wordBreak: wrap ? "break-word" : "normal",
+    // Keep words intact and only break one if it alone cannot fit the line.
+    // `word-break: break-word` splits mid-word at arbitrary characters, which
+    // scatters ordinary text across lines whenever the box is slightly narrow.
+    wordBreak: "normal",
+    overflowWrap: wrap ? "break-word" : "normal",
     whiteSpace: wrap ? "pre-wrap" : "pre",
     cursor: editing ? "text" : "inherit",
   };
