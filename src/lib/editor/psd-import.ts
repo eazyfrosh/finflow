@@ -22,6 +22,7 @@ import type {
 } from "./types";
 import { newId } from "./types";
 import { measureLineWidth, type FontSpec } from "./measure";
+import { parsePostScriptFont, buildFontStack, isFontAvailable } from "./fonts";
 
 export interface PsdImportProgress {
   stage: "reading" | "mapping" | "done";
@@ -35,26 +36,49 @@ export interface PsdImportResult {
   skipped: string[];
   textLayers: number;
   imageLayers: number;
-  /** Font families referenced by the PSD that we had to substitute. */
+  /**
+   * Families the PSD asks for that are not installed on this machine, so the
+   * browser is falling back. Text still carries the real family name, so it
+   * renders correctly anywhere the font is present.
+   */
   substitutedFonts: string[];
 }
 
-/** Map a PSD font family name onto a family available in the editor. */
-const FONT_MAP: Array<{ test: RegExp; value: string }> = [
-  { test: /times|georgia|garamond|book antiqua|serif|minion|baskerville/i, value: "'Times New Roman', 'Liberation Serif', Times, serif" },
-  { test: /courier|consolas|menlo|monaco|mono/i, value: "var(--font-mono)" },
-  { test: /space\s*grotesk|poppins|montserrat|futura|gotham/i, value: "var(--font-display)" },
-  { test: /arial|helvetica|liberation sans/i, value: "Arial, 'Liberation Sans', Helvetica, sans-serif" },
-];
-
 const DEFAULT_FONT = "var(--font-sans)";
 
-function mapFont(name?: string): { family: string; substituted: boolean } {
-  if (!name) return { family: DEFAULT_FONT, substituted: false };
-  for (const entry of FONT_MAP) {
-    if (entry.test.test(name)) return { family: entry.value, substituted: false };
+/**
+ * Resolve a PSD font to a CSS stack that leads with the document's own family,
+ * so text renders in the actual font whenever it is available on the machine,
+ * and degrades to a matching generic otherwise.
+ */
+function resolveFont(
+  name: string | undefined,
+  availability: Map<string, boolean>,
+): {
+  stack: string;
+  family: string;
+  weight: number | null;
+  style: "normal" | "italic" | null;
+  available: boolean;
+} {
+  const parsed = parsePostScriptFont(name);
+  if (!parsed.family) {
+    return { stack: DEFAULT_FONT, family: "", weight: null, style: null, available: true };
   }
-  return { family: DEFAULT_FONT, substituted: true };
+
+  let available = availability.get(parsed.family);
+  if (available === undefined) {
+    available = isFontAvailable(parsed.family);
+    availability.set(parsed.family, available);
+  }
+
+  return {
+    stack: buildFontStack(parsed.family),
+    family: parsed.family,
+    weight: parsed.weight,
+    style: parsed.style,
+    available,
+  };
 }
 
 function colorToHex(color?: Color): string {
@@ -176,6 +200,8 @@ interface MapContext {
   imageCount: number;
   z: number;
   docWidth: number;
+  /** Cache of family -> renderable, so each font is probed once. */
+  availability: Map<string, boolean>;
 }
 
 function mapLayer(layer: Layer, ctx: MapContext, parentHidden: boolean) {
@@ -199,8 +225,11 @@ function mapLayer(layer: Layer, ctx: MapContext, parentHidden: boolean) {
   // Text layer -> editable text element, using the authored metadata.
   if (layer.text) {
     const style = layer.text.style ?? {};
-    const { family, substituted } = mapFont(style.font?.name);
-    if (substituted && style.font?.name) ctx.substituted.add(style.font.name);
+    const resolved = resolveFont(style.font?.name, ctx.availability);
+    const family = resolved.stack;
+    if (resolved.family && !resolved.available) {
+      ctx.substituted.add(resolved.family);
+    }
 
     // Photoshop stores size in points at the document's transform scale.
     const scale = layer.text.transform?.[0] ?? 1;
@@ -213,14 +242,11 @@ function mapLayer(layer: Layer, ctx: MapContext, parentHidden: boolean) {
       leading && fontSize ? Math.max(0.8, leading / fontSize) : 1.25;
 
     const content = (layer.text.text ?? "").replace(/\r/g, "\n");
-    const weight =
-      style.fauxBold || /bold|black|heavy/i.test(style.font?.name ?? "")
-        ? 700
-        : 400;
-    const italic =
-      style.fauxItalic || /italic|oblique/i.test(style.font?.name ?? "")
-        ? "italic"
-        : "normal";
+    // Weight and slant come from the font's own PostScript name, with
+    // Photoshop's faux styling as an override.
+    const weight = style.fauxBold ? 700 : (resolved.weight ?? 400);
+    const italic: "normal" | "italic" =
+      style.fauxItalic || resolved.style === "italic" ? "italic" : "normal";
     const tracking = style.tracking ? (style.tracking / 1000) * fontSize : 0;
     const boxed = resolveTextBox(
       layer,
@@ -352,6 +378,7 @@ export async function buildDocFromPsd(
     imageCount: 0,
     z: 1,
     docWidth: psd.width,
+    availability: new Map(),
   };
 
   // PSD children are ordered bottom-to-top, which matches our paint order.

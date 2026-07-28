@@ -213,11 +213,12 @@ function ImportReport({
 
       {report.substitutedFonts.length > 0 && (
         <div className="rounded-lg bg-amber-500/10 px-3 py-2.5 text-xs text-amber-700 dark:text-amber-400">
-          <p className="font-medium">Fonts substituted</p>
+          <p className="font-medium">Fonts not installed on this device</p>
           <p className="mt-1">
-            {report.substitutedFonts.join(", ")} — not available here, so the
-            closest match was used. You can change any text&apos;s font in the
-            Design panel.
+            {report.substitutedFonts.join(", ")} — the text keeps the font the
+            PSD specifies, so it will render correctly on any device that has
+            it. Here it falls back to the closest match. Install the font, or
+            pick another in the Design panel.
           </p>
         </div>
       )}

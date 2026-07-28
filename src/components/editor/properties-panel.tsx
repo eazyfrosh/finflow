@@ -300,6 +300,22 @@ function TransformControls({
   );
 }
 
+/**
+ * The built-in font list plus, when the element uses a family that came from
+ * an imported document, that family itself — otherwise the dropdown would not
+ * reflect the text's real font.
+ */
+function fontOptionsFor(current: string) {
+  if (!current || FONT_OPTIONS.some((f) => f.value === current)) {
+    return FONT_OPTIONS;
+  }
+  const label = (current.split(",")[0] ?? current).replace(/['"]/g, "").trim();
+  return [
+    { label: `${label} (from file)`, value: current },
+    ...FONT_OPTIONS,
+  ];
+}
+
 function TextProps({ el }: { el: TextElement }) {
   const { updateElements } = useEditor();
   const set = (patch: Partial<TextElement>) => updateElements([el.id], patch);
@@ -355,7 +371,7 @@ function TextProps({ el }: { el: TextElement }) {
           onChange={(e) => set({ fontFamily: e.target.value })}
           className="h-8 text-xs"
         >
-          {FONT_OPTIONS.map((f) => (
+          {fontOptionsFor(el.fontFamily).map((f) => (
             <option key={f.value} value={f.value}>
               {f.label}
             </option>
